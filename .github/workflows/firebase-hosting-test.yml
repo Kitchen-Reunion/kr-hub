@@ -1,0 +1,29 @@
+# KR Hub – Test-App
+# Jeder Upload auf den Branch «test» geht automatisch auf https://kr-hub-test.web.app
+# Die Live-App (Branch «main» → hub.kitchenreunion.ch) ist davon nicht betroffen.
+name: Deploy Test-App (kr-hub-test)
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+jobs:
+  deploy_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # firebase.json nur hier im Ablauf auf die Test-Website umstellen (die Datei im Repo bleibt unverändert)
+      - name: Ziel auf Test-Website setzen
+        run: |
+          jq 'if (.hosting|type)=="array" then .hosting|=map(.site="kr-hub-test") else .hosting.site="kr-hub-test" end' firebase.json > firebase.tmp.json
+          mv firebase.tmp.json firebase.json
+          cat firebase.json
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.KRHUBFIREBASE }}
+          projectId: kr-hub
+          channelId: live
