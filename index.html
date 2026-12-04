@@ -366,13 +366,15 @@ body.padopen #view{padding-bottom:360px}
 <script>
 /* ================================================================ Konfiguration
    API_URL = URL der Apps-Script-Web-App (endet auf /exec). Leer = Demo-Modus. */
-const APP_VERSION = '21.11.2026 · 02:30';
+const APP_VERSION = '05.12.2026 · 00:00';
 /* Testumgebung: Auf kr-hub-test.web.app (Branch «test») spricht die App mit der Test-Steuerung, ohne Firebase und Push.
    Gleiche Datei für Test und Live – die Adresse entscheidet. */
 const IS_TEST = /^kr-hub-test\./.test(location.hostname);
 const API_URL_LIVE = 'https://script.google.com/macros/s/AKfycbzmwPd2iu_6EQ5Ytwi1QRcD2S6HFpnUEqdXm3stLC_Xf9ddpH1LlG1y3vHgUvnq5_Lh/exec';
 const API_URL_TEST = 'https://script.google.com/macros/s/AKfycbyyfBh1GFPNHi4y_EAbwmVmGD9wP8uQSmG_zoaGPZJ0KSgS0wWtLIF3-0FczHNyji8GDQ/exec';
 const API_URL = IS_TEST ? API_URL_TEST : API_URL_LIVE;
+/* HACCP in der App: false = ausgegraut («Bald verfügbar»), kein Fällig-Banner, Kader › HACCP gesperrt. Zum Freischalten auf true setzen. */
+const HACCP_AKTIV = false;
 if (IS_TEST) document.title = 'TEST · Kitchen Reunion Hub';
 const SPLASH_T0 = Date.now();
 function hideSplash(){
@@ -734,7 +736,7 @@ function planBanner(){
   b.innerHTML = S.infoUnread ? `<button class="banner" id="toNews"><span style="font-size:22px">📣</span><span>${S.infoUnread === 1 ? '1 neue Mitteilung' : S.infoUnread + ' neue Mitteilungen'} – bitte lesen und bestätigen</span></button>` : '';
   const t = $('#toNews'); if (t) t.onclick = () => { S.infoCat = 'News'; go('info'); };
   const hd = (FBX.main && FBX.main.haccp) || (CACHE.get(cacheKey('haccp', {})) || {}).data;
-  const due = hd ? hd.stations.filter(s => s.due && s.g === S.user.group) : [];
+  const due = hd && HACCP_AKTIV ? hd.stations.filter(s => s.due && s.g === S.user.group) : [];
   if (due.length) {
     b.insertAdjacentHTML('beforeend', `<button class="banner" id="toHc" style="margin-top:${S.infoUnread?'10px':'0'}"><span style="font-size:22px">🌡️</span><span>HACCP-Kontrolle fällig: ${due.map(s => esc(s.st)).join(', ')}</span></button>`);
     $('#toHc').onclick = () => { S.haccpData = hd; if (due.length === 1) hcStart(due[0].st); else { S.infoCat = 'HACCP & Hygiene'; go('info'); } };
@@ -887,9 +889,9 @@ async function cancelWish(id){
 const kb = () => $('#kbody');
 function viewKader(){
   const subs = [['ok','Genehmigen'],['haccp','HACCP']].concat(S.user.role === 'Admin' ? [['admin','Sperrtage & PINs']] : []);
-  if (!subs.some(x => x[0] === S.kaderSub)) S.kaderSub = 'ok';
+  if (!subs.some(x => x[0] === S.kaderSub) || (S.kaderSub === 'haccp' && !HACCP_AKTIV)) S.kaderSub = 'ok';
   $('#view').innerHTML = `<div class="view-head"><h2>Kader</h2></div>
-    ${subs.length > 1 ? `<div class="chips">${subs.map(([k,l]) => `<button class="chipbtn" data-sub="${k}" aria-pressed="${S.kaderSub===k}">${l}${k==='ok' && S.openCount ? ` (${S.openCount})` : ''}</button>`).join('')}</div>` : ''}
+    ${subs.length > 1 ? `<div class="chips">${subs.map(([k,l]) => k === 'haccp' && !HACCP_AKTIV ? `<button class="chipbtn" disabled aria-disabled="true" style="opacity:.45;cursor:default" title="Wird später freigeschaltet">${l} · bald</button>` : `<button class="chipbtn" data-sub="${k}" aria-pressed="${S.kaderSub===k}">${l}${k==='ok' && S.openCount ? ` (${S.openCount})` : ''}</button>`).join('')}</div>` : ''}
     <div id="kbody" style="display:grid;gap:16px"></div>`;
   document.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { S.kaderSub = b.dataset.sub; viewKader(); });
   ({ admin: viewAdmin, haccp: viewHaccpKader, ok: viewApprove })[S.kaderSub]();
@@ -1427,6 +1429,7 @@ function hcState(c, x){
 }
 function hcStation(st){ const d = S.haccpData; return d && d.stations.find(s => s.st === st); }
 function hcStart(st){
+  if (!HACCP_AKTIV) { toast('HACCP in der App wird bald freigeschaltet.'); return; }
   let saved = null; try { saved = JSON.parse(localStorage.getItem(hcDraftKey(st)) || 'null'); } catch(e) {}
   S.hc = saved && saved.day === todayIso() ? saved : { st, day: todayIso(), step: 0, values: {}, cleanNote: '', comment: '' };
   S.hc.st = st; S.tab = 'info'; renderTabs(); renderHaccpForm(); window.scrollTo(0,0);
@@ -1607,6 +1610,7 @@ async function loadHaccpBox(){
   const box = $('#hcBox'); if (!box) return;
   const draw = d => {
     S.haccpData = d; const b = $('#hcBox'); if (!b) return;
+    if (!HACCP_AKTIV) { b.innerHTML = d.stations.length ? `<div class="label">Wöchentliche HACCP-Kontrolle</div>` + d.stations.map(s => `<div class="card hc-st" style="opacity:.6"><b>${esc(s.st)}</b><button class="btn ghost sm" disabled aria-disabled="true">Bald verfügbar</button><div class="meta">Die HACCP-Kontrolle in der App wird später freigeschaltet. Bis dahin wie bisher erfassen.</div></div>`).join('') : ''; return; }
     b.innerHTML = d.stations.length ? `<div class="label">Wöchentliche HACCP-Kontrolle</div>` + d.stations.map(s => {
       let draft = false; try { const x = JSON.parse(localStorage.getItem(hcDraftKey(s.st)) || 'null'); draft = !!(x && x.day === todayIso()); } catch(e) {}
       return `<div class="card hc-st"><b>${esc(s.st)}</b><span class="row" style="justify-content:flex-end">${draft ? `<button class="btn ghost sm" data-hcdrop="${esc(s.st)}" aria-label="Entwurf ${esc(s.st)} verwerfen">Abbrechen</button>` : ''}<button class="btn ${s.due || draft ? 'kr' : 'ghost'} sm" data-hcgo="${esc(s.st)}">${draft ? 'Weiter ausfüllen' : 'Kontrolle starten'}</button></span>
