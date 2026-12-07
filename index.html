@@ -366,7 +366,7 @@ body.padopen #view{padding-bottom:360px}
 <script>
 /* ================================================================ Konfiguration
    API_URL = URL der Apps-Script-Web-App (endet auf /exec). Leer = Demo-Modus. */
-const APP_VERSION = '05.12.2026 · 00:00';
+const APP_VERSION = '07.12.2026 · 11:00';
 /* Testumgebung: Auf kr-hub-test.web.app (Branch «test») spricht die App mit der Test-Steuerung, ohne Firebase und Push.
    Gleiche Datei für Test und Live – die Adresse entscheidet. */
 const IS_TEST = /^kr-hub-test\./.test(location.hostname);
@@ -416,7 +416,7 @@ function toast(msg, ms=3200){ const t = document.createElement('div'); t.classNa
 let TOKEN = null;
 try { TOKEN = localStorage.getItem('krhub_token'); } catch(e) {}
 async function api(action, payload={}){
-  const body = Object.assign({ action, token: TOKEN }, payload);
+  const body = Object.assign({ action, token: TOKEN, later: 1 }, payload);
   let res;
   if (DEMO) res = await demoApi(body);
   else {
@@ -425,6 +425,12 @@ async function api(action, payload={}){
   }
   if (!res.ok) { const e = new Error(res.error || 'Fehler'); e.auth = res.auth; throw e; }
   if (res.views) fbApply(res.views);
+  // Schnelle Antwort: der Server hat nur gespeichert. Die eigene Ansicht holen wir gleich danach im Hintergrund.
+  // Bis sie da ist, warten Lesezugriffe (getData) kurz darauf – so wird nie ein veralteter Stand angezeigt.
+  if (res.sync && !DEMO) {
+    const p = api('syncMe', { sync: res.sync }).then(v => { if (v) fbApply(v); fbChanged(); }).catch(() => {});
+    FBX.syncing = p; p.finally(() => { if (FBX.syncing === p) FBX.syncing = null; });
+  }
   if (INVALIDATE[action]) invalidate(action);
   return res.data;
 }
@@ -535,6 +541,7 @@ function fbGet(action, p){
 /* Lesen: zuerst Firestore, sonst Apps Script */
 async function getData(action, payload={}){
   if (FBX.starting) await Promise.race([FBX.starting, sleep(8000)]);
+  if (FBX.syncing) await Promise.race([FBX.syncing, sleep(25000)]);
   if (FBX.on) { await fbFirst(); const d = fbGet(action, payload); if (d !== undefined) return clone(d); }
   if (action === 'adminPage') { const [sp, us] = await Promise.all([api('sperrList'), api('adminUsers')]); return { sp, us }; }
   return api(action, payload);
