@@ -366,7 +366,7 @@ body.padopen #view{padding-bottom:360px}
 <script>
 /* ================================================================ Konfiguration
    API_URL = URL der Apps-Script-Web-App (endet auf /exec). Leer = Demo-Modus. */
-const APP_VERSION = '07.12.2026 · 11:00';
+const APP_VERSION = '08.12.2026 · 18:00';
 /* Testumgebung: Auf kr-hub-test.web.app (Branch «test») spricht die App mit der Test-Steuerung, ohne Firebase und Push.
    Gleiche Datei für Test und Live – die Adresse entscheidet. */
 const IS_TEST = /^kr-hub-test\./.test(location.hostname);
@@ -427,12 +427,25 @@ async function api(action, payload={}){
   if (res.views) fbApply(res.views);
   // Schnelle Antwort: der Server hat nur gespeichert. Die eigene Ansicht holen wir gleich danach im Hintergrund.
   // Bis sie da ist, warten Lesezugriffe (getData) kurz darauf – so wird nie ein veralteter Stand angezeigt.
-  if (res.sync && !DEMO) {
-    const p = api('syncMe', { sync: res.sync }).then(v => { if (v) fbApply(v); fbChanged(); }).catch(() => {});
-    FBX.syncing = p; p.finally(() => { if (FBX.syncing === p) FBX.syncing = null; });
-  }
+  if (res.sync && !DEMO) queueSync(res.sync);
   if (INVALIDATE[action]) invalidate(action);
   return res.data;
+}
+/* Eigene Ansicht nach Änderungen nachladen – mehrere schnelle Aktionen (z. B. vier Infos als gelesen markieren)
+   werden zu EINEM Abgleich zusammengefasst, statt dass sich mehrere Abgleiche auf dem Server anstellen. */
+function queueSync(s){
+  const q = FBX.syncQ || (FBX.syncQ = { full: false, weeks: new Set() });
+  if (s && s.full) q.full = true;
+  ((s && s.weeks) || []).forEach(w => q.weeks.add(w));
+  if (FBX.syncing) return;                      // ein Abgleich läuft bereits: er nimmt das mit
+  FBX.syncing = (async () => {
+    await sleep(500);                           // kurz sammeln
+    while (FBX.syncQ) {
+      const job = FBX.syncQ; FBX.syncQ = null;
+      try { const v = await api('syncMe', { sync: { full: job.full, weeks: [...job.weeks] } }); if (v) fbApply(v); fbChanged(); }
+      catch(e) { if (e.auth) { logout(true); return; } }
+    }
+  })().finally(() => { FBX.syncing = null; if (FBX.syncQ) queueSync({}); });
 }
 /* ================================================================ Firebase (schnelles Lesen, live)
    Das Apps Script legt pro Person fertige Ansichten in Firestore ab. Die App liest dort –
