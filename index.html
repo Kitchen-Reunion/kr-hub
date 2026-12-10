@@ -106,6 +106,7 @@ textarea.in{min-height:72px;resize:vertical}
 /* week nav */
 .weeknav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px}
 .weeknav button{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:20px}
+.weeknav button:disabled{opacity:.3;cursor:default}
 .weeknav .wk{text-align:center}
 .weeknav .wk b{font-family:var(--f-display);font-size:22px;display:block;line-height:1.1}
 .weeknav .wk span{font-size:14px;color:var(--muted)}
@@ -366,7 +367,7 @@ body.padopen #view{padding-bottom:360px}
 <script>
 /* ================================================================ Konfiguration
    API_URL = URL der Apps-Script-Web-App (endet auf /exec). Leer = Demo-Modus. */
-const APP_VERSION = '08.12.2026 · 18:00';
+const APP_VERSION = '10.12.2026 · 09:00';
 /* Testumgebung: Auf kr-hub-test.web.app (Branch «test») spricht die App mit der Test-Steuerung, ohne Firebase und Push.
    Gleiche Datei für Test und Live – die Adresse entscheidet. */
 const IS_TEST = /^kr-hub-test\./.test(location.hostname);
@@ -546,7 +547,7 @@ function fbGet(action, p){
     case 'teamPlan': {
       const w = FBX.weeks[p.monday]; if (!w) return undefined;
       const t = w.team, g = t.groups.includes(p.group) ? p.group : t.def;
-      return Object.assign({ monday: t.monday, group: g || '', groups: t.groups, dates: t.dates }, g && t.by[g] ? t.by[g] : { exists: false });
+      return Object.assign({ monday: t.monday, group: g || '', groups: t.groups, dates: t.dates, locked: t.locked }, g && t.by[g] ? t.by[g] : { exists: false });
     }
   }
   return undefined;
@@ -764,15 +765,27 @@ function planBanner(){
 }
 const loading = () => { $('#view').innerHTML = '<div class="spinner" aria-label="Lädt"></div>'; };
 
+/* Mitarbeitende sehen nur die aktuelle Woche + «Sichtbare Wochen» (Hub-Einstellungen, Standard 2) – Kader alles.
+   Der Server liefert spätere Wochen ohnehin nicht aus; hier wird nur der Pfeil ausgegraut. */
+function weekMax(){
+  if (!S.user || ['Filialleitung','Admin'].includes(S.user.role)) return null;
+  const n = S.settings && S.settings.sichtWochen != null ? Number(S.settings.sichtWochen) : 2;
+  return isoOf(addDays(mondayOf(new Date()), 7 * (isNaN(n) ? 2 : n)));
+}
 function weekNav(mon, id){
-  const w = weekLabel(mon);
+  const w = weekLabel(mon), max = weekMax(), last = !!max && mon >= max;
   return `<div class="weeknav"><button data-wk="${id}" data-d="-7" aria-label="Vorherige Woche">‹</button>
     <div class="wk"><b>${w.kw}</b><span>${w.range}</span></div>
-    <button data-wk="${id}" data-d="7" aria-label="Nächste Woche">›</button></div>`;
+    <button data-wk="${id}" data-d="7" ${last ? 'disabled aria-disabled="true" title="Spätere Wochen werden noch geplant"' : ''} aria-label="Nächste Woche">›</button></div>`;
 }
 function bindWeekNav(onChange){
-  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => onChange(isoOf(addDays(parseIso(b.dataset.wk), +b.dataset.d))));
+  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
+    const m = isoOf(addDays(parseIso(b.dataset.wk), +b.dataset.d)), max = weekMax();
+    if (max && m > max) return;
+    onChange(m);
+  });
 }
+const lockedHtml = '<div class="card"><p class="empty" style="margin:0">Diese Woche wird noch geplant und ist bald sichtbar.</p></div>';
 
 /* ================================================================ Mein Plan */
 const isAway = it => !CODES.includes(it.value) && S.user.group && S.user.group !== 'Springer' && it.group !== S.user.group;
@@ -799,7 +812,7 @@ function renderPlan(d, mon){
     <div id="pushBanner"></div>
     <div id="swapBox" style="display:grid;gap:12px"></div>
     ${weekNav(mon, mon)}
-    ${!d.exists ? `<div class="card"><p class="empty" style="margin:0">Für diese Woche ist noch kein Dienstplan erstellt.</p></div>` : `
+    ${d.locked ? lockedHtml : !d.exists ? `<div class="card"><p class="empty" style="margin:0">Für diese Woche ist noch kein Dienstplan erstellt.</p></div>` : `
     <div class="card"><div class="sum"><div><span class="label">Dienste</span><b>${n}</b></div><div><span class="label">Stunden geplant</span><b>${fmtH(hrs)}</b></div></div></div>
     <div class="card days">${d.days.map(x => `
       <div class="day ${x.date===t?'today':''} ${x.items.some(isAway)?'away':''}">
@@ -835,7 +848,7 @@ function renderTeam(d){
     <div class="view-head"><h2>Team</h2></div>
     ${d.groups.length > 1 ? `<div class="chips">${d.groups.map(g=>`<button class="chipbtn" data-g="${esc(g)}" aria-pressed="${g===d.group}">${esc(g)}</button>`).join('')}</div>` : `<div class="label">${esc(d.group)}</div>`}
     ${weekNav(d.monday, d.monday)}
-    ${!d.exists ? `<div class="card"><p class="empty" style="margin:0">Für diese Woche ist noch kein Dienstplan erstellt.</p></div>` :
+    ${d.locked ? lockedHtml : !d.exists ? `<div class="card"><p class="empty" style="margin:0">Für diese Woche ist noch kein Dienstplan erstellt.</p></div>` :
       `<div class="gridwrap"><table class="grid"><thead>${head}</thead><tbody>${body}${notes}</tbody></table></div>`}`;
   document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { S.teamGroup = b.dataset.g; viewTeam(); });
   bindWeekNav(m => { S.teamMon = m; viewTeam(); });
@@ -1259,7 +1272,7 @@ function applyNav(url){
   try {
     const q = new URL(url, location.href).searchParams;
     if (!q.get('tab')) return false;
-    if (q.get('mon')) S.planMon = q.get('mon');
+    if (q.get('mon')) { const max = weekMax(); S.planMon = max && q.get('mon') > max ? max : q.get('mon'); }
     if (q.get('cat') === 'news') S.infoCat = 'News';
     if (q.get('cat') === 'haccp') S.infoCat = 'HACCP & Hygiene';
     if (q.get('cat') === 'rezepte') { S.infoCat = 'Rezepte'; S.infoQ = ''; S.rezOpen = null; S.rezStack = []; }
@@ -1360,7 +1373,7 @@ async function swapDialog(date, group, value){
   const no = o.people.map(p => ({ name: p.name, shifts: p.shifts.filter(s => !s.ok) })).filter(p => p.shifts.length);
   openSheet(`<h3>Dienst tauschen</h3>
     <div class="card" style="gap:4px"><span class="label">Du gibst</span><b>${swDay(o.mine.date)} · ${swVal(o.mine.value)}</b><span class="small muted">${fmtH(o.mine.hours)} Std. · ${esc(o.mine.group)}</span></div>
-    <p class="small muted" style="margin:0">Wähle den Dienst, den du dafür übernimmst. Möglich sind Dienste derselben Filiale in dieser, der vorherigen oder der nächsten Woche, mit höchstens ±${fmtH(o.tol)} Std. Unterschied.</p>
+    <p class="small muted" style="margin:0">Wähle den Dienst, den du dafür übernimmst. Möglich sind Dienste derselben Filiale in dieser, der vorherigen oder der nächsten Woche${o.tol < 12 ? `, mit höchstens ±${fmtH(o.tol)} Std. Unterschied` : ''}.</p>
     ${ok.length ? ok.map(p => `<div class="label">${esc(p.name)}</div><div class="swap-opts">${p.shifts.map(s => `<button class="swap-opt" data-sp='${esc(JSON.stringify({ to: p.name, toDate: s.date, toValue: s.value, warn: s.warn }))}'>
         <b>${swDay(s.date)}</b><span>${swVal(s.value)}</span><small>${fmtH(s.hours)} Std.${s.section ? ' · ' + esc(s.section) : ''}${s.warn ? ' · ⚠ ' + esc(s.warn) : ''}</small></button>`).join('')}</div>`).join('')
       : '<div class="card"><p class="empty" style="margin:0">Im Moment ist kein passender Tausch möglich.</p></div>'}
@@ -1400,7 +1413,8 @@ function swapApproveHtml(list){
       <div class="row" style="justify-content:space-between"><b>⇄ ${esc(x.a.name)} ↔ ${esc(x.b.name)}</b><span class="small muted">${esc(x.group)}</span></div>
       ${pers(x.a)}${pers(x.b)}
       ${x.msg ? `<div class="small">«${esc(x.msg)}»</div>` : ''}
-      <div class="small ok">✓ Beide sind einverstanden · Stunden ausgeglichen · keine Überschneidung</div>
+      <div class="small ok">✓ Beide sind einverstanden · keine Überschneidung</div>
+      ${Math.abs(x.a.give.hours - x.b.give.hours) >= 0.25 ? `<div class="warn small">⚠ Stunden nicht gleich: ${esc(x.a.name)} gibt ${fmtH(x.a.give.hours)} Std., ${esc(x.b.name)} gibt ${fmtH(x.b.give.hours)} Std. (Differenz ${fmtH(Math.abs(x.a.give.hours - x.b.give.hours))} Std.)</div>` : '<div class="small ok">✓ Stunden ausgeglichen</div>'}
       <div class="row"><button class="btn danger grow" data-swdno="${esc(x.id)}">Ablehnen</button><button class="btn kr grow" data-swdyes="${esc(x.id)}">Genehmigen</button></div>
     </div>`).join('');
 }
