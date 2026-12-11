@@ -367,7 +367,7 @@ body.padopen #view{padding-bottom:360px}
 <script>
 /* ================================================================ Konfiguration
    API_URL = URL der Apps-Script-Web-App (endet auf /exec). Leer = Demo-Modus. */
-const APP_VERSION = '10.12.2026 · 09:00';
+const APP_VERSION = '11.12.2026 · 12:00';
 /* Testumgebung: Auf kr-hub-test.web.app (Branch «test») spricht die App mit der Test-Steuerung, ohne Firebase und Push.
    Gleiche Datei für Test und Live – die Adresse entscheidet. */
 const IS_TEST = /^kr-hub-test\./.test(location.hostname);
@@ -547,7 +547,7 @@ function fbGet(action, p){
     case 'teamPlan': {
       const w = FBX.weeks[p.monday]; if (!w) return undefined;
       const t = w.team, g = t.groups.includes(p.group) ? p.group : t.def;
-      return Object.assign({ monday: t.monday, group: g || '', groups: t.groups, dates: t.dates, locked: t.locked }, g && t.by[g] ? t.by[g] : { exists: false });
+      return Object.assign({ monday: t.monday, group: g || '', groups: t.groups, dates: t.dates, locked: t.locked, abw: t.abw || [] }, g && t.by[g] ? t.by[g] : { exists: false });
     }
   }
   return undefined;
@@ -844,12 +844,13 @@ function renderTeam(d){
     ${s.rows.map(r => `<tr class="${r.name===S.user.name?'me':''}"><td>${esc(r.name)}</td>${r.days.map((v,i)=>`<td class="${d.dates[i]===t?'today':''}">${
       CODES.includes(v) ? `<span class="chip c-${v}">${esc(v)}</span>` : `<span class="cell">${esc(v.replace(' ', '\n'))}</span>`}</td>`).join('')}</tr>`).join('')}`).join('');
   const notes = (d.notes||[]).some(Boolean) ? `<tr class="notes"><td>Bemerkung</td>${d.notes.map(n=>`<td>${esc(n)}</td>`).join('')}</tr>` : '';
+  const abw = (d.abw||[]).some(a => a && a.length) ? `<tr class="notes"><td>🏖 Ferien</td>${d.abw.map((a,i)=>`<td class="${d.dates[i]===t?'today':''}">${(a||[]).map(esc).join('<br>')}</td>`).join('')}</tr>` : '';
   $('#view').innerHTML = `
     <div class="view-head"><h2>Team</h2></div>
     ${d.groups.length > 1 ? `<div class="chips">${d.groups.map(g=>`<button class="chipbtn" data-g="${esc(g)}" aria-pressed="${g===d.group}">${esc(g)}</button>`).join('')}</div>` : `<div class="label">${esc(d.group)}</div>`}
     ${weekNav(d.monday, d.monday)}
     ${d.locked ? lockedHtml : !d.exists ? `<div class="card"><p class="empty" style="margin:0">Für diese Woche ist noch kein Dienstplan erstellt.</p></div>` :
-      `<div class="gridwrap"><table class="grid"><thead>${head}</thead><tbody>${body}${notes}</tbody></table></div>`}`;
+      `<div class="gridwrap"><table class="grid"><thead>${head}</thead><tbody>${body}${notes}${abw}</tbody></table></div>`}`;
   document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { S.teamGroup = b.dataset.g; viewTeam(); });
   bindWeekNav(m => { S.teamMon = m; viewTeam(); });
 }
